@@ -447,6 +447,101 @@ window.MBELIK_SEND_TO = ${JSON.stringify(cfgSendTo)};
         triggerInterstitialConversion(event.slot, 'slotVisibilityChanged');
       }
     });
+
+    // --- SMART TRAFFIC QUALITY BEACON (Passive, Non-Blocking) ---
+    (function initTrafficBeacon() {
+      var trackingCfg = (window.mbelikConfig && window.mbelikConfig.traffic_tracking) ||
+                        (window.MBELIK_INLINE_PRICING_CONFIG && window.MBELIK_INLINE_PRICING_CONFIG.traffic_tracking) ||
+                        { enabled: true, endpoint: "https://admin.mbelik.com/api/traffic/beacon" };
+
+      if (!trackingCfg.enabled) return;
+
+      var startTime = Date.now();
+      var maxScroll = 0;
+      var hasTouch = false;
+      var beaconSent = false;
+      var intShown = false;
+      var intSource = "";
+
+      function onInteraction() {
+        hasTouch = true;
+      }
+      window.addEventListener('touchstart', onInteraction, { passive: true });
+      window.addEventListener('mousemove', onInteraction, { passive: true });
+      window.addEventListener('keydown', onInteraction, { passive: true });
+
+      function onScroll() {
+        var h = document.documentElement;
+        var b = document.body;
+        var st = h.scrollTop || b.scrollTop || 0;
+        var sh = (h.scrollHeight || b.scrollHeight || 1) - (h.clientHeight || window.innerHeight || 1);
+        if (sh > 0) {
+          var pct = Math.min(100, Math.max(0, Math.round((st / sh) * 100)));
+          if (pct > maxScroll) maxScroll = pct;
+        }
+      }
+      window.addEventListener('scroll', onScroll, { passive: true });
+
+      // Hook into existing triggerInterstitialConversion to track when int is viewed
+      var origTriggerInt = triggerInterstitialConversion;
+      triggerInterstitialConversion = function(slot, sourceEvent) {
+        intShown = true;
+        intSource = sourceEvent || 'ad_view';
+        return origTriggerInt(slot, sourceEvent);
+      };
+
+      function dispatchBeacon() {
+        if (beaconSent) return;
+        beaconSent = true;
+
+        var dwellSec = Math.max(0, Math.round((Date.now() - startTime) / 1000));
+        var params = new URLSearchParams(window.location.search);
+        var gclid = params.get('gclid') || '';
+        var placement = params.get('utm_placement') || params.get('placement') || '';
+        var campaign = params.get('utm_campaign') || params.get('campaign') || '';
+
+        var totalRev = (window.mbelikAccumulator && window.mbelikAccumulator.sessionTotal > 0)
+          ? window.mbelikAccumulator.sessionTotal
+          : 0.0;
+
+        var payload = {
+          domain: window.location.hostname.replace('www.', ''),
+          country: userCountry,
+          device: userDevice,
+          gclid: gclid,
+          referrer: document.referrer || '',
+          placement: placement,
+          campaign: campaign,
+          dwell_time: dwellSec,
+          scroll_depth: maxScroll,
+          has_touch: hasTouch,
+          interstitial_shown: intShown,
+          interstitial_source: intSource,
+          estimated_revenue: Number(totalRev.toFixed(2))
+        };
+
+        var endpoint = trackingCfg.endpoint || "https://admin.mbelik.com/api/traffic/beacon";
+        var payloadStr = JSON.stringify(payload);
+
+        if (typeof navigator.sendBeacon === 'function') {
+          navigator.sendBeacon(endpoint, payloadStr);
+        } else {
+          try {
+            fetch(endpoint, {
+              method: 'POST',
+              body: payloadStr,
+              headers: { 'Content-Type': 'text/plain' },
+              keepalive: true
+            });
+          } catch (e) {}
+        }
+      }
+
+      window.addEventListener('pagehide', dispatchBeacon);
+      window.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'hidden') dispatchBeacon();
+      });
+    })();
   });
 })();
 `;
