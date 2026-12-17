@@ -222,9 +222,6 @@ export const AdUnit: React.FC<AdUnitProps> = ({
       ref={adRef}
       className={`ad-container my-4 text-center overflow-hidden transition-all duration-300 ${className}`}
     >
-      <div className="text-[10px] tracking-wider uppercase text-gray-400 mb-1 font-mono">
-        ADVERTISEMENT
-      </div>
       <div
         id={slotDivId}
         className="mx-auto flex items-center justify-center min-h-[90px] max-w-full"
